@@ -158,3 +158,12 @@ This definition mathematically states: *"The type `HandlerFunc` is defined as an
 ### 3. The Compiler's Verification
 
 When you attempt the type cast, the Go compiler intercepts the operation and verifies the "shape" of the anonymous function you provided.
+
+---
+
+## Go 1.22+ Method Routing (Quick Notes)
+
+* **The Syntax:** Just prepend the HTTP verb and a space directly to your route string:
+`mux.HandleFunc("GET /healthz", handler)`
+`mux.HandleFunc("POST /reset", handler)`
+* **The Mechanic:** If a client uses the wrong method (e.g., sending a `POST` to a `GET` route), Go automatically intercepts it and returns a **405 Method Not Allowed**. Your code is never executed.

@@ -44,8 +44,11 @@ func main() {
     mux.Handle("/app/", apiCfg.middlewareMetricsInc(appHandler))
 
 
-    mux.HandleFunc("/metrics", apiCfg.metricsHandler)
-    mux.HandleFunc("/reset", apiCfg.metricsResetHandler)
+	// This endpoint will strictly ONLY accept GET requests.
+    mux.HandleFunc("GET /metrics", apiCfg.metricsHandler)
+
+	// This endpoint will strictly ONLY accept POST requests.
+    mux.HandleFunc("POST /reset", apiCfg.metricsResetHandler)
 
     // mux.Handle("/assets/logo", http.FileServer(http.Dir("/assets")))
 
@@ -54,8 +57,8 @@ func main() {
         http.ServeFile(w, req, "logo.png")
     }) */
 
-
-    mux.HandleFunc("/healthz", func(w http.ResponseWriter, req *http.Request) {
+	// This endpoint will strictly ONLY accept GET requests.
+    mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, req *http.Request) {
         w.Header().Add("Content-Type", "text/plain; charset=utf-8")
 
         w.WriteHeader(http.StatusOK)
