@@ -1,52 +1,85 @@
 package main
 
 import (
-	"log"
-	"net/http"
+    "fmt"
+    "log"
+    "net/http"
+    "sync/atomic"
 )
 
+type apiConfig struct {
+    fileserverHits atomic.Int32 // is a really cool standard-library type that allows us to safely increment and read an integer value across multiple goroutines (HTTP requests).
+}
+
+func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
+    
+    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        cfg.fileserverHits.Add(1)
+        next.ServeHTTP(w, r)
+    })
+}
+
+func (cfg *apiConfig) metricsHandler(w http.ResponseWriter, r *http.Request) {
+    w.Header().Add("Content-Type", "text/plain; charset=utf-8")
+    w.WriteHeader(http.StatusOK)
+    fmt.Fprintf(w, "Hits: %d", cfg.fileserverHits.Load())
+}
+
+func (cfg *apiConfig) metricsResetHandler(w http.ResponseWriter,r *http.Request) {
+    w.Header().Add("Content-Type", "text/plain; charset=utf-8")
+    w.WriteHeader(http.StatusOK)
+
+    cfg.fileserverHits.Store(0)
+    w.Write([]byte("Counter reset successfully"))
+}
 
 func main() {
 
-	mux := http.NewServeMux()
+    apiCfg := apiConfig{}
 
-	// A fileserver is a kind of simple web server that serves static files from the host machine.
-	appHandler := http.StripPrefix("/app/", http.FileServer(http.Dir(".")))
-	mux.Handle("/app/", middlewareLog(appHandler))
+    mux := http.NewServeMux()
 
-
-	// mux.Handle("/assets/logo", http.FileServer(http.Dir("/assets")))
-
-/* 	// Serving a file 
-	mux.HandleFunc("/images", func(w http.ResponseWriter, req *http.Request) {
-		http.ServeFile(w, req, "logo.png")
-	}) */
+    // A fileserver is a kind of simple web server that serves static files from the host machine.
+    appHandler := http.StripPrefix("/app/", http.FileServer(http.Dir(".")))
+    mux.Handle("/app/", apiCfg.middlewareMetricsInc(appHandler))
 
 
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, req *http.Request) {
-		w.Header().Add("Content-Type", "text/plain; charset=utf-8")
+    mux.HandleFunc("/metrics", apiCfg.metricsHandler)
+    mux.HandleFunc("/reset", apiCfg.metricsResetHandler)
 
-		w.WriteHeader(http.StatusOK)
+    // mux.Handle("/assets/logo", http.FileServer(http.Dir("/assets")))
 
-		w.Write([]byte("ok"))
-		
-	})
+/*  // Serving a file 
+    mux.HandleFunc("/images", func(w http.ResponseWriter, req *http.Request) {
+        http.ServeFile(w, req, "logo.png")
+    }) */
 
-	
 
-	server := &http.Server{
-		Addr: ":8080",
-		Handler: mux,
-	}
+    mux.HandleFunc("/healthz", func(w http.ResponseWriter, req *http.Request) {
+        w.Header().Add("Content-Type", "text/plain; charset=utf-8")
 
-	server.ListenAndServe()
+        w.WriteHeader(http.StatusOK)
+
+        w.Write([]byte("ok"))
+        
+    })
+
+    
+
+    server := &http.Server{
+        Addr: ":8080",
+        Handler: mux,
+    }
+
+    server.ListenAndServe()
 
 }
 
 func middlewareLog(next http.Handler) http.Handler {
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("%s %s", r.Method, r.URL.Path)
-		next.ServeHTTP(w, r)
-	})
+    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        log.Printf("%s %s", r.Method, r.URL.Path)
+        next.ServeHTTP(w, r)
+    })
 }
+
