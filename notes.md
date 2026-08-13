@@ -167,3 +167,71 @@ When you attempt the type cast, the Go compiler intercepts the operation and ver
 `mux.HandleFunc("GET /healthz", handler)`
 `mux.HandleFunc("POST /reset", handler)`
 * **The Mechanic:** If a client uses the wrong method (e.g., sending a `POST` to a `GET` route), Go automatically intercepts it and returns a **405 Method Not Allowed**. Your code is never executed.
+
+---
+## Go `ServeMux` Routing Patterns
+
+* **Syntax Format:** `[METHOD ][HOST]/[PATH]` *(Note: All three components are optional)*.
+
+### 1. Fixed URL Paths (Exact Matches)
+
+* **Mechanic:** If a route does not end in a trailing slash, it requires a mathematically exact match.
+* **Example:** Registering `/about` will strictly match `/about`. It will reject `/about/` or `/about/us`.
+
+### 2. Subtree Paths (Prefix Matches)
+
+* **Mechanic:** If a route ends with a trailing slash (`/`), it acts as a wildcard prefix for anything that follows it.
+* **Example:** Registering `/images/` will match `/images/`, `/images/logo.png`, and `/images/css/style.css`.
+* **Use Case:** This is the required pattern for serving static file directories (like your `FileServer`) or grouping sub-sections of an API.
+
+### 3. Conflict Resolution: Longest Match Wins
+
+* **Mechanic:** If an incoming request matches multiple registered patterns, the Go router calculates the string length of the matches and always executes the longest (most specific) one.
+* **Example:** If you register both `/` (catch-all) and `/images/`, a request for `/images/logo.png` will route to `/images/` because it is a longer string match than `/`.
+
+### 4. Host-Specific Patterns
+
+* **Mechanic:** You can bind a route to a specific domain name by prepending the host.
+* **Example:** `[www.example.com/](https://www.example.com/)` will only trigger for requests hitting that specific domain.
+* **Precedence:** If a request matches both a host-specific pattern and a non-host-specific pattern, the host-specific pattern always wins.
+
+---
+
+## Quick JSON Responses: `json.Marshal` with Inline Maps
+
+### 1. The Core Concept
+
+In Go, you do not always need to define a formal `struct` to generate a JSON response. The `json.Marshal()` function natively understands Go maps and will automatically translate them into valid JSON objects.
+
+When you pass a map to `json.Marshal`:
+
+* The **map keys** automatically become the JSON string keys.
+* The **map values** automatically become the JSON values.
+
+### 2. How It Translates
+**Example: Mixed Types (`any` or `interface{}`)**
+If your response requires a mix of strings, booleans, and numbers, you can use `any` (which is an alias for `interface{}`) as the map value type:
+
+```go
+// Go Map
+dat, err := json.Marshal(map[string]any{
+    "status": "success",
+    "code":   200,
+    "valid":  true,
+})
+
+// Resulting JSON
+// {"status":"success","code":200,"valid":true}
+
+```
+
+### 3. The Engineering Value (Why do this?)
+
+* **Eliminates Boilerplate:** You avoid writing a 4-line `struct` definition for a response that is only used once in your entire codebase.
+* **Guarantees Valid JSON:** Unlike hardcoding raw strings (e.g., `"{ \"error\": \"msg\" }"`), using a map and `json.Marshal` guarantees that all quotes are escaped, whitespace is strictly handled, and the output is 100% mathematically valid JSON.
+* **Prevents Namespace Pollution:** Keeping one-off data shapes contained within a single line of code keeps your package namespace clean and focused.
+
+### 4. When to Use Maps vs. Structs
+
+* **Use Inline Maps:** For tiny, one-off responses (like generic error messages or simple `{"success": true}` flags) where the shape is never reused anywhere else in the application.
+* **Use Structs:** For complex, deeply nested JSON, or for core domain models (like a `User` or a `Chirp`) where you need strict type safety and the shape is passed around multiple functions.

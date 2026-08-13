@@ -1,10 +1,13 @@
 package main
 
 import (
-    "fmt"
-    "log"
-    "net/http"
-    "sync/atomic"
+
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"sync/atomic"
+	"time"
 )
 
 type apiConfig struct {
@@ -58,15 +61,63 @@ func main() {
     }) */
 
 	// This endpoint will strictly ONLY accept GET requests.
-    mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, req *http.Request) {
+    mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
         w.Header().Add("Content-Type", "text/plain; charset=utf-8")
 
         w.WriteHeader(http.StatusOK)
 
         w.Write([]byte("ok"))
-        
     })
 
+	// Decode JSON request body IMPORTANT
+	mux.HandleFunc("POST /api/validate_chirp", func(w http.ResponseWriter, r *http.Request) {
+
+		type reqParam struct {
+			Body string `json:"body"`
+		}
+		reqData := &reqParam{}
+
+		err := json.NewDecoder(r.Body).Decode(&reqData)
+		if err != nil {
+			responseWithError(w, "Error parsing the request data", http.StatusBadRequest)
+			return
+		}
+
+		if len(reqData.Body) > 140 {
+			responseWithError(w, "Chirp is too long", http.StatusBadRequest)
+			return
+		}
+
+		succussResponse := map[string]bool {
+			"valid": true,
+		}
+		respondWithJSON(w, http.StatusOK, succussResponse)
+
+	})
+
+
+	// Encode JSON Response Body
+	mux.HandleFunc("GET /test", func(w http.ResponseWriter, r *http.Request) {
+		type returnVals struct {
+			CreatedAt time.Time `json:"created_at"`
+			ID int `json:"id"`
+		}
+
+		respData := returnVals{
+			CreatedAt: time.Now().UTC(),
+			ID: 214,
+		}
+
+
+		err := json.NewEncoder(w).Encode(&respData)
+		if err != nil {
+			log.Printf("Error parsing the data: %s", err)
+			return
+		}
+
+		// data, err := json.Marshal(&respData)
+
+	})
     
 
     server := &http.Server{
@@ -75,7 +126,6 @@ func main() {
     }
 
     server.ListenAndServe()
-
 }
 
 func middlewareLog(next http.Handler) http.Handler {
@@ -86,3 +136,48 @@ func middlewareLog(next http.Handler) http.Handler {
     })
 }
 
+
+func responseWithError(w http.ResponseWriter, msg string, errorCode int) {
+
+	if errorCode > 499 {
+		log.Printf("Internal server error 5XX %s", msg)
+	}
+
+	type errorResponse struct {
+		Error string `json:"error"`
+	}
+
+	respondWithJSON(w, errorCode, errorResponse{
+		Error: msg,
+	})
+
+	// respondWithJSON(w, errorCode, map[string]string{
+	// 	"error": msg,
+	// })
+}
+
+func respondWithJSON(w http.ResponseWriter, code int, payload any) {
+
+	dat, err := json.Marshal(&payload)
+	if err != nil {
+		log.Printf("Error parsig the data: %s", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	w.Write(dat)
+}
+
+/* 
+TO RUN WITH REST CLIENT FOR TESTING THE ENDPONTS
+
+POST http://localhost:8080/api/validate_chirp
+
+{
+	"body": "p://localhost:"
+}
+	
+
+*/
