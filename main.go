@@ -1,11 +1,11 @@
 package main
 
 import (
-
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -88,8 +88,10 @@ func main() {
 			return
 		}
 
-		succussResponse := map[string]bool {
-			"valid": true,
+		respBody := replaceProfane(reqData.Body)
+
+		succussResponse := map[string]string {
+			"valid": respBody,
 		}
 		respondWithJSON(w, http.StatusOK, succussResponse)
 
@@ -170,13 +172,40 @@ func respondWithJSON(w http.ResponseWriter, code int, payload any) {
 	w.Write(dat)
 }
 
+
+// Zero value memory allocation for the map's values using empty struct ; Searching with O
+func proprofaneDictFunc() map[string]struct{} {
+
+	return map[string]struct{}{
+		"kerfuffle": {},
+		"sharbert": {},
+		"fornax": {},
+	}
+}
+
+func replaceProfane(text string) string {
+
+	profaneDict := proprofaneDictFunc()
+
+	textSlice := strings.Split(text, " ")
+
+	for i, word := range textSlice {
+		if _, ok := profaneDict[strings.ToLower(word)]; ok {
+			textSlice[i] = "****"
+		}
+	}
+
+	outputText := strings.Join(textSlice, " ")
+	return outputText
+}
+
 /* 
 TO RUN WITH REST CLIENT FOR TESTING THE ENDPONTS
 
 POST http://localhost:8080/api/validate_chirp
 
 {
-	"body": "p://localhost:"
+	"body": "P://localhost: Kerfuffle d F"
 }
 	
 
