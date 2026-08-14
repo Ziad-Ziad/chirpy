@@ -10,9 +10,6 @@ import (
 	"sync/atomic"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
-	"time"
-	"errors"
 
 	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
