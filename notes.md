@@ -235,3 +235,327 @@ dat, err := json.Marshal(map[string]any{
 
 * **Use Inline Maps:** For tiny, one-off responses (like generic error messages or simple `{"success": true}` flags) where the shape is never reused anywhere else in the application.
 * **Use Structs:** For complex, deeply nested JSON, or for core domain models (like a `User` or a `Chirp`) where you need strict type safety and the shape is passed around multiple functions.
+
+---
+
+# The Dual Nature of Go's `context` Package
+
+The `context` package acts as the central nervous system for a single operation (like an HTTP request). It serves two distinct, but mathematically linked, architectural purposes: **Lifecycle Management (The Kill Switch)** and **Request-Scoped Data (The Invisible Backpack)**.
+
+## Part 1: Lifecycle & Cancellation (The Kill Switch)
+
+In a web server, if a client disconnects, times out, or closes their browser, any ongoing backend work for that client (like a heavy database query) becomes useless. If the server keeps executing that query, it wastes CPU cycles and RAM, eventually leading to cascading resource exhaustion and server crashes.
+
+The `context` prevents this by acting as a systemic kill switch.
+
+### 1. `r.Context()` (The Network Wire)
+
+* **Mechanic:** Every incoming `http.Request` generates a context tied directly to the client's physical TCP network socket.
+* **Behavior:** The instant that socket closes, the `r.Context()` broadcasts a cancellation signal.
+* **Usage:** You **must** pass `r.Context()` down into your database calls (e.g., SQLC methods: `cfg.db.CreateUser(r.Context(), ...)`). This physically wires the database query to the client's connection. If the client disconnects, the query is instantly aborted.
+
+### 2. `context.Background()` (The Immortal Root)
+
+* **Mechanic:** An empty context that can never be canceled by network traffic.
+* **Usage:** Strictly for processes that have no client connection to tie them to (e.g., Server startup sequences, background cron jobs, initializing connection pools).
+* **The Rule:** Never use `context.Background()` inside an HTTP handler. Always use `r.Context()`.
+
+---
+
+## Part 2: Request-Scoped Data (The Invisible Backpack)
+
+Because the Go router strictly enforces the `func(w, r)` signature for HTTP handlers, you cannot easily pass custom variables (like a User ID discovered by an Auth Middleware) down the chain as standard function arguments. The context solves this by acting as a hidden data carrier attached to the request.
+
+### 1. The Mechanics of `WithValue`
+
+1. **Write:** `ctx := context.WithValue(r.Context(), key, value)` creates a *new* context wrapped around the old one, containing your data.
+2. **Attach:** `r.WithContext(ctx)` creates a clone of the HTTP request, loaded with the new context.
+3. **Read:** `r.Context().Value(key)` retrieves the data in the final handler.
+
+### 2. The Danger (Type Erasure)
+
+`context.Value()` mathematically returns an `any` (empty interface). This completely strips away Go's strict compile-time type safety. If you put an integer into the context, but try to pull a string out, the compiler will not warn you. The application will compile, deploy, and then fatally panic in production.
+
+To safely extract data, you must perform a strict Type Assertion:
+`userID, ok := r.Context().Value(userContextKey).(string)`
+
+### 3. The Implementation (Avoiding Key Collisions)
+
+You must **never** use standard strings (like `"userID"`) as context keys. If a third-party logging library also uses `"userID"`, your middleware will silently overwrite the library's data, causing catastrophic state bugs.
+
+You must create an unexported, custom type for your keys to mathematically guarantee zero collisions.
+
+**Production Example:**
+
+```go
+// 1. Define a custom type to prevent string collisions
+type contextKey string
+const userContextKey contextKey = "userID"
+
+// 2. MIDDLEWARE: Injecting the data
+func authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		foundUserID := "user-42" 
+
+		// Inject data using the custom key
+		ctx := context.WithValue(r.Context(), userContextKey, foundUserID)
+		
+		// Pass a clone of the request carrying the new context
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// 3. HANDLER: Extracting the data
+func profileHandler(w http.ResponseWriter, r *http.Request) {
+	// Extract using the exact same custom key and safely type-assert back to a string
+	userID, ok := r.Context().Value(userContextKey).(string)
+	
+	if !ok {
+		http.Error(w, "Unauthorized: Data missing or corrupted", http.StatusUnauthorized)
+		return
+	}
+
+	fmt.Fprintf(w, "Welcome, user: %s", userID)
+}
+
+```
+
+---
+
+## REST API Design & Architecture Summary
+
+* **Definition and Nature**: REST (Representational State Transfer) is not a strict standard, but rather a set of architectural conventions and guidelines that many back-end APIs follow to ensure scalability and predictability.
+* **Resource Naming Conventions**: Endpoints must be named after the specific resource they represent using the **plural** form (e.g., using `POST /api/chirps` instead of a singular noun like `POST /api/chirp`).
+* **Collections Handling**: To retrieve an entire collection of resources, developers use a `GET` request directed at the plural name of the resource (e.g., `GET /api/chirps`).
+* **Singletons Handling**: To retrieve a single instance of a resource, the conventional pattern combines a `GET` request on the plural resource name followed by the specific resource's unique ID (e.g., `GET /api/chirps/94b7e44c-3604-42e3-bef7-ebfcc3efff8f`).
+
+---
+
+## Software Engineer (SWE) Interview Questions
+
+### Question 1: URI Design
+
+**Scenario:** You are designing an API for a blogging platform where users can write articles, and articles can have comments. How would you design the RESTful endpoints for retrieving a specific comment belonging to a specific article?
+
+* **Answer/Expected Discussion**:
+`GET /api/articles/{article_id}/comments/{comment_id}`
+* **Why it matters**: Interviewers test whether you understand hierarchical resource relationships. Sub-resources should be nested under their parent collections using plural naming conventions for both entities.
+
+### Question 2: HTTP Methods & Idempotency
+
+**Scenario:** What is the difference between `PUT` and `PATCH` in a RESTful API, and which one is considered *idempotent*?
+
+* **Answer/Expected Discussion**:
+* `PUT` replaces the entire resource or creates it if it doesn't exist. It is strictly idempotent (sending the exact same request 10 times yields the exact same server state).
+* `PATCH` applies partial modifications to a resource. It is not guaranteed to be idempotent unless specifically implemented that way.
+
+
+* **Why it matters**: Evaluates your understanding of HTTP semantics, network retries, and data mutation safety.
+
+### Question 3: Status Codes
+
+**Scenario:** A client sends a `POST` request to create a new user, but the email address provided is already registered in the database. Which HTTP status code should your API return, and why?
+
+* **Answer/Expected Discussion**:
+`409 Conflict`.
+* **Why it matters**: Distinguishes between a `400 Bad Request` (malformed syntax/validation failure) and a `409 Conflict` (valid syntax, but violates a resource state rule like a unique constraint in the database).
+
+## Password Security & Storage Summary
+
+* **Password Strength (Entropy)**: Entropy measures the number of possible character combinations in a string.
+* **Length is paramount:** The longer the password, the stronger it is.
+* **Complexity is secondary:** Special characters and capital letters should always be permitted, but they do not add as much security value as overall string length.
+
+* **Secure Storage**: **Never** store passwords in plain text.
+* **Do Use:** Cryptographically strong key derivation functions like **Argon2id**.
+* **Do NOT Use:** Fast cryptographic hash functions like **SHA-256** or **MD5**.
+
+---
+## JWT & HMAC Revision Notes
+
+---
+
+### 1. Core Definitions
+
+* **JWT (JSON Web Token — [RFC 7519](https://datatracker.ietf.org/doc/html/rfc7519))**: An open standard for securely transmitting information between parties as a compact, self-contained JSON object. It is primarily used for **stateless authorization** after a user has authenticated.
+* **HMAC (Hash-based Message Authentication Code — [RFC 2104](https://datatracker.ietf.org/doc/html/rfc2104))**: A cryptographic authentication mechanism that uses a cryptographic hash function (e.g., SHA-256) combined with a **shared secret key** to verify data integrity and authenticity.
+* **Relationship**: In standard token auth (`HS256`), **JWT** is the structured data container, while **HMAC-SHA256** is the algorithm used to create the cryptographic signature.
+
+---
+
+### 2. JWT Anatomy
+
+A JWT is a single string containing three parts separated by periods (`.`):
+
+
+$$\text{header}.\text{payload}.\text{signature}$$
+
+```text
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTYiLCJleHAiOjE3MDAwMDAwMDB9.k8F3...
+
+```
+
+| Component | Format | Purpose | Security Note |
+| --- | --- | --- | --- |
+| **1. Header** | `Base64Url(JSON)` | Specifies metadata: token type (`"typ": "JWT"`) and signing algorithm (`"alg": "HS256"`). | **Public / Readable.** Not encrypted. |
+| **2. Payload (Claims)** | `Base64Url(JSON)` | Contains user claims (e.g., `sub`: user ID, `exp`: expiration timestamp, `role`: user role). | **Public / Readable.** Never store passwords or sensitive data here. |
+| **3. Signature** | `Base64Url(HMAC binary output)` | Cryptographic hash verifying that header and payload were not modified in transit. | Validates integrity and authenticity. |
+
+---
+
+### 3. Stateless Architecture vs. Stateful Sessions
+
+```
++-------------------------------------------------------------------------------+
+| STATEFUL (Session ID)                                                         |
+| Client sends Session ID  --->  Server queries DB/Redis  --->  Session checked |
+| Cost: 1 DB network call per API request. Server must store active state.       |
++-------------------------------------------------------------------------------+
+| STATELESS (JWT + HMAC)                                                        |
+| Client sends JWT         --->  Server runs local HMAC math  ---> Token valid  |
+| Cost: 0 DB calls. All state is contained within the token itself.             |
++-------------------------------------------------------------------------------+
+
+```
+
+* **Stateless**: The server does not keep a record of logged-in sessions in memory or database. Every incoming HTTP request contains everything needed to authenticate locally.
+* **Master Secret Key**: The single $K_{\text{secret}}$ is stored globally on the server environment. It applies to all users because the variable payload ensures distinct signatures per user.
+
+---
+
+### 6. Critical Security Implications
+
+1. **Base64Url is Not Encryption**: Encoding is trivial to reverse. Never store secrets, API keys, or raw personal data inside the JWT payload.
+2. **Secret Key Leakage**: If $K_{\text{secret}}$ is compromised, an attacker can construct and sign arbitrary payloads (e.g., `{"role": "admin"}`) locally.
+3. **Key Invalidation / Rotation**:
+* Changing $K_{\text{secret}}$ on the server immediately invalidates all existing JWTs across all active clients on their next request.
+
+Here are structured notes on Method Promotion and Type Assertions in Go, complete with examples.
+
+## 1. Method Promotion (Struct Embedding)
+
+In Go, there is no traditional "inheritance" (like `extends` in Java or C++). Instead, Go uses **Composition** via **Struct Embedding**. When you embed a struct without giving it a field name, all of its fields and methods are "promoted" to the outer struct.
+
+### The Rules
+
+* **Anonymous Field:** You must declare the embedded struct without a variable name (e.g., `jwt.RegisteredClaims`, not `claims jwt.RegisteredClaims`).
+* **Shadowing:** If the outer struct has a field or method with the exact same name as the embedded struct, the outer struct's version "shadows" (overrides) the inner one.
+* **Interface Satisfaction:** If the embedded struct implements an interface, the outer struct automatically implements that interface too.
+
+### Code Example
+
+```go
+package main
+
+import "fmt"
+
+// 1. Define an interface
+type Describer interface {
+    Describe() string
+}
+
+// 2. Define a base struct that implements the interface
+type Item struct {
+    ID   int
+    Name string
+}
+
+func (i Item) Describe() string {
+    return fmt.Sprintf("Item %d: %s", i.ID, i.Name)
+}
+
+// 3. Define an outer struct and EMBED the inner struct
+type Product struct {
+    Price float64
+    Item  // <-- Anonymous field (Embedding)
+}
+
+func main() {
+    p := Product{
+        Price: 19.99,
+        Item: Item{
+            ID:   101,
+            Name: "Mechanical Keyboard",
+        },
+    }
+
+    // METHOD PROMOTION IN ACTION:
+    // We are calling Describe() directly on Product, even though 
+    // it was defined on Item. Under the hood, Go routes it to p.Item.Describe()
+    fmt.Println(p.Describe()) // Output: Item 101: Mechanical Keyboard
+
+    // Because Product promoted the Describe method, it now satisfies the Describer interface
+    var d Describer = p
+    fmt.Println(d.Describe())
+}
+
+```
+
+---
+
+## 2. Type Assertions
+
+A **Type Assertion** is how you extract the concrete, underlying value from an interface variable. It tells the compiler, *"I know this variable is an interface, but I assert that underneath, it holds this specific type."*
+
+### The Rules
+
+* **Syntax:** `value, ok := interfaceVar.(ConcreteType)`
+* **The "comma ok" idiom:** Always use the two-variable form. If you use the one-variable form (`val := x.(Type)`) and the assertion fails, **your program will panic and crash**.
+* **Common Use Cases:** Unpacking generic `interface{}` or `any` values (like parsing JSON), or verifying that a generic interface holds a specific implementation (like the JWT signing method).
+
+### Code Example 1: The Safe Assertion
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+    // A generic interface holding a string
+    var myData interface{} = "Hello, Go!"
+
+    // SAFELY asserting the type
+    str, ok := myData.(string)
+    if ok {
+        fmt.Printf("It's a string with length %d\n", len(str))
+    }
+
+    // Handling a FAILED assertion safely (no panic)
+    num, ok := myData.(int)
+    if !ok {
+        fmt.Println("myData is NOT an int. We caught this safely.")
+    }
+}
+
+```
+
+### Code Example 2: The Type Switch
+
+When an interface could be one of several different types, a **Type Switch** is cleaner than multiple type assertions.
+
+```go
+package main
+
+import "fmt"
+
+func checkType(i interface{}) {
+    // i.(type) can ONLY be used inside a switch statement
+    switch v := i.(type) {
+    case int:
+        fmt.Printf("It's an integer multiplied by 2: %d\n", v*2)
+    case string:
+        fmt.Printf("It's a string: %q\n", v)
+    case bool:
+        fmt.Printf("It's a boolean: %t\n", v)
+    default:
+        fmt.Printf("Unknown type: %T\n", v)
+    }
+}
+
+func main() {
+    checkType(42)          // Output: It's an integer multiplied by 2: 84
+    checkType("golang")    // Output: It's a string: "golang"
+    checkType(3.14)        // Output: Unknown type: float64
+}
+
+```

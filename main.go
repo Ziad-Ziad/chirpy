@@ -1,18 +1,29 @@
 package main
 
 import (
-	"encoding/json"
+	"chirpy/internal/database"
+	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
+	"os"
 	"sync/atomic"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"time"
+	"errors"
+
+	"github.com/joho/godotenv"
+	_ "github.com/lib/pq"
 )
 
 type apiConfig struct {
+	db *database.Queries
     fileserverHits atomic.Int32 // is a really cool standard-library type that allows us to safely increment and read an integer value across multiple goroutines (HTTP requests).
+	platform string
 }
+
 
 func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
     
@@ -22,25 +33,48 @@ func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
     })
 }
 
-func (cfg *apiConfig) metricsHandler(w http.ResponseWriter, r *http.Request) {
-    w.Header().Add("Content-Type", "text/plain; charset=utf-8")
-    w.WriteHeader(http.StatusOK)
-    fmt.Fprintf(w, "Hits: %d", cfg.fileserverHits.Load())
+// 1. Define your custom claims struct
+type UserClaims struct {
+    Name  string `json:"name"`
+    Email string `json:"email"`
+    jwt.RegisteredClaims // Embed the standard claims here
 }
 
-func (cfg *apiConfig) metricsResetHandler(w http.ResponseWriter,r *http.Request) {
-    w.Header().Add("Content-Type", "text/plain; charset=utf-8")
-    w.WriteHeader(http.StatusOK)
-
-    cfg.fileserverHits.Store(0)
-    w.Write([]byte("Counter reset successfully"))
-}
 
 func main() {
 
-    apiCfg := apiConfig{}
+	if err := godotenv.Load(); err != nil {
+		log.Fatalf("Error loading the .env file: %s", err)
+	}
+	
+	dbURL := os.Getenv("DB_URL")
+	if dbURL == "" {
+		log.Fatalf("The DB url is missing")
+	}
+
+
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		log.Fatalf("Error configuring the db connection: %s", err)
+	}
+	defer db.Close()
+
+	err = db.Ping()
+	if err != nil {
+		fmt.Println(err.Error())
+	}
+
+	dbQueries := database.New(db)
+
+	apiCfg := apiConfig{
+		db: dbQueries,
+		platform: os.Getenv("PLATFORM"),
+	}
+
+
 
     mux := http.NewServeMux()
+
 
     // A fileserver is a kind of simple web server that serves static files from the host machine.
     appHandler := http.StripPrefix("/app/", http.FileServer(http.Dir(".")))
@@ -61,152 +95,52 @@ func main() {
     }) */
 
 	// This endpoint will strictly ONLY accept GET requests.
-    mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-        w.Header().Add("Content-Type", "text/plain; charset=utf-8")
-
-        w.WriteHeader(http.StatusOK)
-
-        w.Write([]byte("ok"))
-    })
+    mux.HandleFunc("GET /healthz", healthHandler)
 
 	// Decode JSON request body IMPORTANT
-	mux.HandleFunc("POST /api/validate_chirp", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/validate_chirp", validateChirpHandler)
 
-		type reqParam struct {
-			Body string `json:"body"`
-		}
-		reqData := &reqParam{}
-
-		err := json.NewDecoder(r.Body).Decode(&reqData)
-		if err != nil {
-			responseWithError(w, "Error parsing the request data", http.StatusBadRequest)
-			return
-		}
-
-		if len(reqData.Body) > 140 {
-			responseWithError(w, "Chirp is too long", http.StatusBadRequest)
-			return
-		}
-
-		respBody := replaceProfane(reqData.Body)
-
-		succussResponse := map[string]string {
-			"valid": respBody,
-		}
-		respondWithJSON(w, http.StatusOK, succussResponse)
-
-	})
-
-
-	// Encode JSON Response Body
-	mux.HandleFunc("GET /test", func(w http.ResponseWriter, r *http.Request) {
-		type returnVals struct {
-			CreatedAt time.Time `json:"created_at"`
-			ID int `json:"id"`
-		}
-
-		respData := returnVals{
-			CreatedAt: time.Now().UTC(),
-			ID: 214,
-		}
-
-
-		err := json.NewEncoder(w).Encode(&respData)
-		if err != nil {
-			log.Printf("Error parsing the data: %s", err)
-			return
-		}
-
-		// data, err := json.Marshal(&respData)
-
-	})
+	// Create user
+	mux.HandleFunc("POST /api/users", apiCfg.CreateUserHandler)
     
+	// Delet all users
+	mux.HandleFunc("POST /admin/reset", apiCfg.deleteUsersHandler)
+
+	// Create Chirp
+	mux.HandleFunc("POST /api/chirps", apiCfg.CreateChirp)
+
+	// Get all Chirps
+	mux.HandleFunc("GET /api/chirps", apiCfg.getChirpsHandler)
+
+	// Get chirp
+	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.getChirpHandler)
 
     server := &http.Server{
         Addr: ":8080",
         Handler: mux,
     }
 
-    server.ListenAndServe()
-}
-
-func middlewareLog(next http.Handler) http.Handler {
-
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        log.Printf("%s %s", r.Method, r.URL.Path)
-        next.ServeHTTP(w, r)
-    })
-}
-
-
-func responseWithError(w http.ResponseWriter, msg string, errorCode int) {
-
-	if errorCode > 499 {
-		log.Printf("Internal server error 5XX %s", msg)
-	}
-
-	type errorResponse struct {
-		Error string `json:"error"`
-	}
-
-	respondWithJSON(w, errorCode, errorResponse{
-		Error: msg,
-	})
-
-	// respondWithJSON(w, errorCode, map[string]string{
-	// 	"error": msg,
-	// })
-}
-
-func respondWithJSON(w http.ResponseWriter, code int, payload any) {
-
-	dat, err := json.Marshal(&payload)
+    err = server.ListenAndServe()
 	if err != nil {
-		log.Printf("Error parsig the data: %s", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(code)
-	w.Write(dat)
-}
-
-
-// Zero value memory allocation for the map's values using empty struct ; Searching with O
-func proprofaneDictFunc() map[string]struct{} {
-
-	return map[string]struct{}{
-		"kerfuffle": {},
-		"sharbert": {},
-		"fornax": {},
+		log.Fatal(err)
 	}
 }
 
-func replaceProfane(text string) string {
 
-	profaneDict := proprofaneDictFunc()
-
-	textSlice := strings.Split(text, " ")
-
-	for i, word := range textSlice {
-		if _, ok := profaneDict[strings.ToLower(word)]; ok {
-			textSlice[i] = "****"
-		}
-	}
-
-	outputText := strings.Join(textSlice, " ")
-	return outputText
-}
 
 /* 
 TO RUN WITH REST CLIENT FOR TESTING THE ENDPONTS
 
-POST http://localhost:8080/api/validate_chirp
+POST http://localhost:8080/api/users
 
 {
-	"body": "P://localhost: Kerfuffle d F"
+	"email": "ziad2@gmail.com",
+	"password": "1234"
 }
-	
+
+POST http://localhost:8080/admin/reset
+
+{
+}
 
 */
