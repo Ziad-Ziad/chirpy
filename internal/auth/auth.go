@@ -39,7 +39,7 @@ func availableRoles() map[string]struct{} {
 }
 
 type userClaim struct {
-	role string
+	Role string `json:"role"`
 	jwt.RegisteredClaims
 }
 
@@ -51,7 +51,7 @@ func MakeJWT(userId uuid.UUID, secretKey string, expiresIn time.Duration) (strin
 	}
 
 	newClaim := userClaim{
-		role: "user",
+		Role: "user",
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: "chirpy-access",
 			IssuedAt: jwt.NewNumericDate(time.Now().UTC()),
@@ -69,10 +69,16 @@ func MakeJWT(userId uuid.UUID, secretKey string, expiresIn time.Duration) (strin
 	return signedToken, nil
 }
 
+
+/* IMPORTANT:
+1. The fields in the custom claims have to begin with a capital letter
+2. Need to add a json tag
+3. !!! Need to pass the claim to parse with a pointer!!!!
+*/
 func ValidateJWT(tokenString string, secretKey string) (uuid.UUID, error) {
 	claim := userClaim{}
 
-	token, err := jwt.ParseWithClaims(tokenString, claim, func(t *jwt.Token) (any, error) {
+	token, err := jwt.ParseWithClaims(tokenString, &claim, func(t *jwt.Token) (any, error) {
 
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("Invalid sigining alogrithm")
@@ -91,7 +97,7 @@ func ValidateJWT(tokenString string, secretKey string) (uuid.UUID, error) {
 
 	UserId, err := uuid.Parse(claim.RegisteredClaims.Subject)
 	if err != nil {
-		return uuid.Nil, nil
+		return uuid.Nil, err
 	}
 
 	return UserId, nil
