@@ -260,6 +260,62 @@ func (cfg *apiConfig) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 }
 
+func (cfg *apiConfig) upgradeUserHandler(w http.ResponseWriter, r *http.Request) {
+
+	token, err := auth.GetApiKey(r.Header)
+	if err != nil {
+		responseWithError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	if token != cfg.paymentProcessorToken {
+		responseWithError(w, "Invalid token", http.StatusUnauthorized)
+		return
+	}
+
+	type reqBody struct {
+		Event string `json:"event"`
+		Data struct {
+			UserId string `json:"user_id"`
+		} `json:"data"`
+	}
+
+	reqData := reqBody{}
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	err = decoder.Decode(&reqData)
+	if err != nil {
+		log.Print(err)
+		responseWithError(w, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	if reqData.Event == "" || reqData.Data.UserId == "" {
+		responseWithError(w, "Missing required key", http.StatusBadRequest)
+		return
+	}
+
+	if reqData.Event != "user.upgraded" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	userIdParsed, err := uuid.Parse(reqData.Data.UserId)
+	if err != nil {
+		responseWithError(w, "Invalid user id", http.StatusBadRequest)
+		return
+	}
+
+	err = cfg.db.UpgradeUser(r.Context(), userIdParsed)
+	if err != nil {
+		sqlNoRowsCustom(w, err, "User does not exist")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (cfg *apiConfig) generateAccessTokenHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.ContentLength != 0 {

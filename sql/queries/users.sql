@@ -16,3 +16,8 @@ select * from users where email = $1;
 update users
 set email = $1, hashed_password = $2
 where id = $3;
+
+-- name: UpgradeUser :exec
+update users
+set is_chirpy_red = true
+where id = $1;

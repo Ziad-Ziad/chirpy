@@ -20,6 +20,7 @@ type apiConfig struct {
     fileserverHits atomic.Int32 // is a really cool standard-library type that allows us to safely increment and read an integer value across multiple goroutines (HTTP requests).
 	platform string
 	jwtSecret string
+	paymentProcessorToken string
 }
 
 
@@ -67,6 +68,7 @@ func main() {
 		db: dbQueries,
 		platform: os.Getenv("PLATFORM"),
 		jwtSecret: os.Getenv("JWTSECRET"),
+		paymentProcessorToken: os.Getenv("PAYMENTPROCESSORKEY"),
 	}
 
 
@@ -116,6 +118,9 @@ func main() {
 	// Log in user
 	mux.HandleFunc("POST /api/login", apiCfg.loginHandler)
 
+	// Upgrade user
+	mux.HandleFunc("POST /api/polka/webhooks", apiCfg.upgradeUserHandler)
+
 	// Create Chirp
 	mux.HandleFunc("POST /api/chirps", apiCfg.CreateChirp)
 
@@ -155,7 +160,6 @@ POST http://localhost:8080/api/login
 	"email": "test@gmail.com",
 	"password": "1234",
 	"expires_in_seconds": 34444
-
 }
 
 POST http://localhost:8080/api/login
@@ -183,23 +187,14 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsI
 	"body": "This is my first chirp"
 }
 
-DELETE http://localhost:8080/api/chirps/55802e4d-9315-42fe-b061-4a101bc8f5a4
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI3YWYxOTgyMi04OThkLTRmM2ItYWIzNy05ZWU0NDgzMDMwOTIiLCJleHAiOjE3ODY5MDExNjksImlhdCI6MTc4Njg5NzU2OX0.gHjrrkOvwgP6C54bCo25eOGiF_1bH-IoZskGU3UmYqQ
+POST http://localhost:8080/api/polka/webhooks
+Authorization: ApiKey f271c81ff7084ee5b99a5091b42d486e
 
 {
-	"body": "This is my first chirp"
+	"event": "user.upgraded",
+	"data": {
+		"user_id": "9901e13a-0e2f-40d0-8da6-efa52bb3bd71"
+	}
 }
 
-
-
-
-  "email": "ziad@gmail.com",
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI3YWYxOTgyMi04OThkLTRmM2ItYWIzNy05ZWU0NDgzMDMwOTIiLCJleHAiOjE3ODY5MDExNjksImlhdCI6MTc4Njg5NzU2OX0.gHjrrkOvwgP6C54bCo25eOGiF_1bH-IoZskGU3UmYqQ",
-  "refresh_token": "8662e24aef07835deff8ead8efb2849bd6a5884bf7b73c971ce3a0467d75d101"
-
-
-
-    "email": "test@gmail.com",
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI5OTAxZTEzYS0wZTJmLTQwZDAtOGRhNi1lZmE1MmJiM2JkNzEiLCJleHAiOjE3ODY5MDExODMsImlhdCI6MTc4Njg5NzU4M30.WBjJtd1HuJ1DKce5MemDUo1f65oVby17g_laBQQ9y0w",
-  "refresh_token": "0f894aa7c11ff6d785b0df2dccf7f72771192c7fad6e31b183529162258651e6"
 */

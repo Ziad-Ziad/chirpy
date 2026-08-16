@@ -59,7 +59,7 @@ func (q *Queries) CheckRefreshToken(ctx context.Context, token string) (RefreshT
 }
 
 const getUserFromRefreshToken = `-- name: GetUserFromRefreshToken :one
-select token, rt.created_at, rt.updated_at, user_id, expires_at, revoked_at, id, u.created_at, u.updated_at, email, hashed_password 
+select token, rt.created_at, rt.updated_at, user_id, expires_at, revoked_at, id, u.created_at, u.updated_at, email, hashed_password, is_chirpy_red 
 from refresh_tokens rt
 left join users u on u.id = rt.user_id
 where token = $1
@@ -77,6 +77,7 @@ type GetUserFromRefreshTokenRow struct {
 	UpdatedAt_2    sql.NullTime   `json:"updated_at_2"`
 	Email          sql.NullString `json:"email"`
 	HashedPassword sql.NullString `json:"hashed_password"`
+	IsChirpyRed    sql.NullBool   `json:"is_chirpy_red"`
 }
 
 func (q *Queries) GetUserFromRefreshToken(ctx context.Context, token string) (GetUserFromRefreshTokenRow, error) {
@@ -94,6 +95,7 @@ func (q *Queries) GetUserFromRefreshToken(ctx context.Context, token string) (Ge
 		&i.UpdatedAt_2,
 		&i.Email,
 		&i.HashedPassword,
+		&i.IsChirpyRed,
 	)
 	return i, err
 }

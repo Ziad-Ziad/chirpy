@@ -133,3 +133,18 @@ func MakeRefreshToken() string {
 
 	return randString
 }
+
+func GetApiKey(headers http.Header) (string, error) {
+
+	token := headers.Get("Authorization")
+	if token == "" {
+		return "", errors.New("No token or Authorization header")
+	}
+
+	tokenString, found := strings.CutPrefix(token, "ApiKey ")
+	if !found {
+		return "", errors.New("Invalid authorization header")
+	}
+
+	return tokenString, nil
+}
