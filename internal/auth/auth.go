@@ -1,8 +1,9 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -108,7 +109,6 @@ func ValidateJWT(tokenString string, secretKey string) (uuid.UUID, error) {
 func GetBearerToken(headers http.Header) (string, error) {
 
 	token := headers.Get("Authorization")
-	log.Println(token)
 
 	if token == "" {
 		return "", errors.New("No token or Authorization header")
@@ -120,4 +120,16 @@ func GetBearerToken(headers http.Header) (string, error) {
 	}
 
 	return tokenString, nil
+}
+
+func MakeRefreshToken() string {
+
+	rawBytes := [32]byte{}
+	// // Read calls [io.ReadFull] on [Reader] and crashes the program irrecoverably if
+
+	rand.Read(rawBytes[:])
+
+	randString := hex.EncodeToString(rawBytes[:])
+
+	return randString
 }

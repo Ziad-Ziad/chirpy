@@ -3,9 +3,7 @@ package main
 import (
 	"chirpy/internal/auth"
 	"chirpy/internal/database"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -26,6 +24,7 @@ type UserLoggedIn struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Email     string    `json:"email"`
 	Token     string    `json:"token"`
+	RefreshToken string `json:"refresh_token"`
 }
 
 type ChirpPublic struct {
@@ -37,9 +36,6 @@ type ChirpPublic struct {
 
 func (cfg *apiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 
-	cookie := http.Cookie{
-		
-	}
 	type reqBody struct {
 		Email string `json:"email"`
 		Password string `json:"password"`
@@ -84,7 +80,7 @@ func (cfg *apiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 		CreatedAt: user.CreatedAt,
 		UpdatedAt: user.UpdatedAt,
 	}
-	
+
 	respondWithJSON(w, http.StatusCreated, respUser)
 }
 
@@ -147,15 +143,8 @@ func (cfg *apiConfig) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 	user, err := cfg.db.AuthenticateUser(r.Context(), reqData.Email)
 	if err != nil {
-		log.Println(err)
-		if errors.Is(err, sql.ErrNoRows) {
-			
-			responseWithError(w, "Incorrect email or password", http.StatusUnauthorized)
-			return
-		}
-
-		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
-		return 
+		sqlNoRowsCustom(w, err, "Incorrect email or password")
+		return
 	}
 
 	isValidPassword, err := auth.CheckPasswordHash(reqData.Password, user.HashedPassword)
@@ -186,17 +175,120 @@ func (cfg *apiConfig) loginHandler(w http.ResponseWriter, r *http.Request) {
 		return 
 	}
 
+	refreshTokenString := auth.MakeRefreshToken()
+
+	newRefreshToken := database.AddRefreshTokenParams{
+		Token: refreshTokenString,
+		UserID: user.ID,
+		ExpiresAt: time.Now().UTC().Add(time.Hour * 60 * 24),
+	}
+
+	_, err = cfg.db.AddRefreshToken(r.Context(), newRefreshToken)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return
+	}
+
 	outputUser := UserLoggedIn{
 		ID: user.ID,
 		CreatedAt: user.CreatedAt,
 		UpdatedAt: user.UpdatedAt,
 		Email: user.Email,
 		Token: token,
+		RefreshToken: refreshTokenString,
 	}
 
 
 	respondWithJSON(w, http.StatusOK, outputUser)
 
+}
+
+func (cfg *apiConfig) generateAccessTokenHandler(w http.ResponseWriter, r *http.Request) {
+
+	if r.ContentLength != 0 {
+		log.Println(r.ContentLength)
+		responseWithError(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	type respBody struct {
+		AccessToken string `json:"token"`
+	}
+
+
+	refreshTokenString, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		responseWithError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	userAndToken, err := cfg.db.GetUserFromRefreshToken(r.Context(), refreshTokenString)
+	if err != nil {
+		sqlNoRowsCustom(w, err, "Invalid refresh token")
+		return
+	}
+
+	if userAndToken.RevokedAt.Valid {
+		log.Println("Invalid token: revoked at ", userAndToken.RevokedAt)
+		responseWithError(w, "Invalid refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	if time.Now().UTC().After(userAndToken.ExpiresAt) {
+		log.Println("Invalid token: expired at ", userAndToken.RevokedAt)
+		responseWithError(w, "Expired refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	userId := userAndToken.UserID
+	accesstoken, err := auth.MakeJWT(userId, cfg.jwtSecret, time.Hour)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return
+	}
+
+	respData := respBody{
+		AccessToken: accesstoken,
+	}
+
+	respondWithJSON(w, http.StatusOK, respData)
+}
+
+func (cfg *apiConfig) revokeTokenHandler(w http.ResponseWriter, r *http.Request) {
+
+	if r.ContentLength != 0 {
+		log.Println(r.ContentLength)
+		responseWithError(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	refreshTokenString, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		responseWithError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	token, err := cfg.db.CheckRefreshToken(r.Context(), refreshTokenString)
+	if err != nil {
+		sqlNoRowsCustom(w, err, "Invalid refresh token")
+		return
+	}
+
+	if token.RevokedAt.Valid || time.Now().UTC().After(token.ExpiresAt) {
+		responseWithError(w, "Invalid refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	err = cfg.db.RevokeRefreshtoken(r.Context(), token.Token)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (cfg *apiConfig) CreateChirp(w http.ResponseWriter, r *http.Request) {
@@ -236,13 +328,7 @@ func (cfg *apiConfig) CreateChirp(w http.ResponseWriter, r *http.Request) {
 
 	user, err := cfg.db.GetUserById(r.Context(), userId)
 	if err != nil {
-		log.Println(err)
-
-		if errors.Is(err, sql.ErrNoRows) {
-			responseWithError(w, "No user found!", http.StatusBadRequest)
-			return
-		}
-		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		sqlNoRowsCustom(w, err, "Chirp not found")
 		return
 	}
 
@@ -301,14 +387,7 @@ func (cfg *apiConfig) getChirpHandler(w http.ResponseWriter, r *http.Request) {
 
 	chirpQueryResp, err := cfg.db.GetChirp(r.Context(), reqChirpIdParsed)
 	if err != nil {
-
-		log.Println(err)
-		if errors.Is(err, sql.ErrNoRows) {
-			responseWithError(w, "Chirp not found", http.StatusNotFound)
-			return
-		}
-		
-		responseWithError(w, "Error retrieving the chirp", http.StatusInternalServerError)
+		sqlNoRowsCustom(w, err, "Chirp not found")
 		return
 	}
 
@@ -355,3 +434,33 @@ func validateChirpHandler(w http.ResponseWriter, r *http.Request) {
 
 }
 
+func generateCheckUserCookie(w http.ResponseWriter, r *http.Request) {
+
+	cookie := http.Cookie{
+		Name: "refresh_token",
+		Value: auth.MakeRefreshToken(),
+		HttpOnly: true, // cant be read by js 
+		Secure: true, // works with https only 
+		MaxAge: 60 * 60, // in seconds
+		Path: "/",
+	}
+
+	userCookie, err := r.Cookie("refresh_token")
+	if err != nil {
+		w.Write([]byte("No token found"))
+		return
+	}
+
+	if userCookie.MaxAge < 1 {
+		http.SetCookie(w, &cookie)
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("TOKEN EXPIRED! CREATED A NEW ONE\n"))
+	}
+	
+
+
+
+
+	// w.Write([]byte("Cookie created!"))
+
+}

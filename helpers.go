@@ -1,7 +1,9 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -64,4 +66,13 @@ func respondWithJSON(w http.ResponseWriter, code int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	w.Write(dat)
+}
+
+func sqlNoRowsCustom(w http.ResponseWriter, err error, errorMessage string) {
+	log.Println(err)
+	if errors.Is(err, sql.ErrNoRows) {
+		responseWithError(w, errorMessage, http.StatusNotFound)
+	}
+	
+	responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
 }

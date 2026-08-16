@@ -100,6 +100,12 @@ func main() {
 
 	// Create user
 	mux.HandleFunc("POST /api/users", apiCfg.CreateUserHandler)
+
+	// Get refresh token
+	mux.HandleFunc("POST /api/refresh", apiCfg.generateAccessTokenHandler)
+
+	// Revoke refresh token
+	mux.HandleFunc("POST /api/revoke", apiCfg.revokeTokenHandler)
     
 	// Delet all users
 	mux.HandleFunc("POST /admin/reset", apiCfg.deleteUsersHandler)
@@ -115,6 +121,9 @@ func main() {
 
 	// Get chirp
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.getChirpHandler)
+
+	// Cookies test
+	mux.HandleFunc("GET /api/users/{userID}/cookie", generateCheckUserCookie)
 
 
     server := &http.Server{
@@ -149,19 +158,19 @@ POST http://localhost:8080/api/login
 
 }
 
-POST http://localhost:8080/api/chirps
-
-{
-	"body": "ziad1@gmail.com"
-
-}
-
-
-
-POST http://localhost:8080/admin/reset
+POST http://localhost:8080/api/refresh
+Authorization: Bearer 23b8a3350efed652b7560db1f8d0d5de056eaec3f2b9311aa1389a6860ea8efe
 
 {
 }
+
+
+POST http://localhost:8080/api/revoke
+Authorization: Bearer bdb50c7b4604e702d73bc331bb48d41ddbce122ccfbb1f8bb2349b58a9916a40
+
+{
+}
+
 
 
 Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiJhODM5ODgzNS1lYTk4LTRjNjItYmNjNy0xNmIwZjkzY2JhOGEiLCJleHAiOjE3ODY4NDM2NjcsImlhdCI6MTc4Njg0MDA2N30.ZkfdRON8dbwJj_-iJhzdDqv8IBeD2fVYBPNaK5m1eZc
