@@ -19,6 +19,7 @@ type apiConfig struct {
 	db *database.Queries
     fileserverHits atomic.Int32 // is a really cool standard-library type that allows us to safely increment and read an integer value across multiple goroutines (HTTP requests).
 	platform string
+	jwtSecret string
 }
 
 
@@ -49,7 +50,6 @@ func main() {
 		log.Fatalf("The DB url is missing")
 	}
 
-
 	db, err := sql.Open("postgres", dbURL)
 	if err != nil {
 		log.Fatalf("Error configuring the db connection: %s", err)
@@ -66,6 +66,7 @@ func main() {
 	apiCfg := apiConfig{
 		db: dbQueries,
 		platform: os.Getenv("PLATFORM"),
+		jwtSecret: os.Getenv("JWTSECRET"),
 	}
 
 
@@ -103,6 +104,9 @@ func main() {
 	// Delet all users
 	mux.HandleFunc("POST /admin/reset", apiCfg.deleteUsersHandler)
 
+	// Log in user
+	mux.HandleFunc("POST /api/login", apiCfg.loginHandler)
+
 	// Create Chirp
 	mux.HandleFunc("POST /api/chirps", apiCfg.CreateChirp)
 
@@ -111,6 +115,7 @@ func main() {
 
 	// Get chirp
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.getChirpHandler)
+
 
     server := &http.Server{
         Addr: ":8080",
@@ -131,13 +136,34 @@ TO RUN WITH REST CLIENT FOR TESTING THE ENDPONTS
 POST http://localhost:8080/api/users
 
 {
-	"email": "ziad2@gmail.com",
+	"email": "ziad1@gmail.com",
 	"password": "1234"
 }
+
+POST http://localhost:8080/api/login
+
+{
+	"email": "ziad1@gmail.com",
+	"password": "1234",
+	"expires_in_seconds": 34444
+
+}
+
+POST http://localhost:8080/api/chirps
+
+{
+	"body": "ziad1@gmail.com"
+
+}
+
+
 
 POST http://localhost:8080/admin/reset
 
 {
 }
+
+
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiJhODM5ODgzNS1lYTk4LTRjNjItYmNjNy0xNmIwZjkzY2JhOGEiLCJleHAiOjE3ODY4NDM2NjcsImlhdCI6MTc4Njg0MDA2N30.ZkfdRON8dbwJj_-iJhzdDqv8IBeD2fVYBPNaK5m1eZc
 
 */

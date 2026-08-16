@@ -20,14 +20,26 @@ type UserPublic struct {
 	Email     string    `json:"email"`
 }
 
+type UserLoggedIn struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Email     string    `json:"email"`
+	Token     string    `json:"token"`
+}
+
 type ChirpPublic struct {
 	ID        uuid.UUID     `json:"id"`
 	Body      string        `json:"body"`
 	UserID    uuid.NullUUID `json:"user_id"`
 }
 
+
 func (cfg *apiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 
+	cookie := http.Cookie{
+		
+	}
 	type reqBody struct {
 		Email string `json:"email"`
 		Password string `json:"password"`
@@ -58,7 +70,7 @@ func (cfg *apiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 	newUser := database.CreateUserParams{
 		ID: uuid.New(),
 		Email: reqParsed.Email,
-		Password: hashedPassword,
+		HashedPassword: hashedPassword,
 	}
 	user, err := cfg.db.CreateUser(r.Context(), newUser)
 	if err != nil {
@@ -95,11 +107,102 @@ func (cfg *apiConfig) deleteUsersHandler(w http.ResponseWriter, r *http.Request)
 
 }
 
+func (cfg *apiConfig) loginHandler(w http.ResponseWriter, r *http.Request) {
+
+	type reqBody struct {
+		Email string `json:"email"`
+		Password string `json:"password"`
+		/* IMPORTANT: We use a pointer *int instead of int to know whether expires_in_seconds was set to 0
+		in the json body or the field was missing since its optional, if the field is missing ExpiresInSeconds will be nil not 0 
+		if the user removes this field from the JSON, the decoder leaves the pointer as 'nil'. 
+		// using an int, a missing field would auto initialize to 0 */
+		ExpiresInSeconds *int `json:"expires_in_seconds"`
+	}
+
+	reqData := reqBody{}
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&reqData)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	if reqData.Email == "" || reqData.Password == "" {
+		log.Println(reqData)
+		responseWithError(w, "Email and password are required", http.StatusBadRequest)
+		return
+	}
+
+	if reqData.ExpiresInSeconds != nil && *reqData.ExpiresInSeconds < 1 {
+		log.Println(reqData)
+		responseWithError(w, "expires_in_seconds should be > 0 (optional field, default 3600)", http.StatusBadRequest)
+		return
+	}
+
+
+	log.Println(reqData)
+
+	user, err := cfg.db.AuthenticateUser(r.Context(), reqData.Email)
+	if err != nil {
+		log.Println(err)
+		if errors.Is(err, sql.ErrNoRows) {
+			
+			responseWithError(w, "Incorrect email or password", http.StatusUnauthorized)
+			return
+		}
+
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return 
+	}
+
+	isValidPassword, err := auth.CheckPasswordHash(reqData.Password, user.HashedPassword)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return 
+	}
+
+	if !isValidPassword {		
+		responseWithError(w, "Incorrect email or password", http.StatusUnauthorized)
+		return
+	}
+
+	expiresIn := time.Hour
+	if reqData.ExpiresInSeconds != nil && *reqData.ExpiresInSeconds > 0 {
+		requestedDuration := time.Second * time.Duration(*reqData.ExpiresInSeconds)
+
+		if requestedDuration < expiresIn {
+			expiresIn = requestedDuration
+		}
+	}
+
+	token, err := auth.MakeJWT(user.ID, cfg.jwtSecret, expiresIn)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return 
+	}
+
+	outputUser := UserLoggedIn{
+		ID: user.ID,
+		CreatedAt: user.CreatedAt,
+		UpdatedAt: user.UpdatedAt,
+		Email: user.Email,
+		Token: token,
+	}
+
+
+	respondWithJSON(w, http.StatusOK, outputUser)
+
+}
+
 func (cfg *apiConfig) CreateChirp(w http.ResponseWriter, r *http.Request) {
 
 	type reqBody struct {
 		Body string `json:"body"`
-		UserId *uuid.UUID `json:"user_id"`
 	}
 
 	reqParsed := reqBody{}
@@ -114,30 +217,41 @@ func (cfg *apiConfig) CreateChirp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if reqParsed.Body == "" {
-		log.Println("Empty body is now allowed")
+		log.Println(err)
 		responseWithError(w, "body key is required!", http.StatusBadRequest)
 		return
 	}
 
-	nullableUserID := uuid.NullUUID{}
-	if reqParsed.UserId != nil {
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		responseWithError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
 
-		user, err := cfg.db.GetUserById(r.Context(), *reqParsed.UserId)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows){
-				responseWithError(w, "No user found", http.StatusBadRequest)
-				return
-			} 
+	userId, err := auth.ValidateJWT(token, cfg.jwtSecret)
+	if err != nil {
+		responseWithError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
 
-			log.Println(err)
-			responseWithError(w, err.Error(), http.StatusInternalServerError)
+	user, err := cfg.db.GetUserById(r.Context(), userId)
+	if err != nil {
+		log.Println(err)
+
+		if errors.Is(err, sql.ErrNoRows) {
+			responseWithError(w, "No user found!", http.StatusBadRequest)
 			return
 		}
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return
+	}
 
+	nullableUserID := uuid.NullUUID{}
+
+	if user.ID != uuid.Nil {
 		nullableUserID.UUID = user.ID
 		nullableUserID.Valid = true
 	}
-
 
 	newChirp := database.CreateChirpParams{
 		ID: uuid.New(),

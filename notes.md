@@ -559,3 +559,118 @@ func main() {
 }
 
 ```
+
+**[Topic: PostgreSQL - Safely Adding NOT NULL Columns to Populated Tables (The "Drop Default" Pattern)]**
+
+**The Problem (Zero Context Assumption):**
+You have a live PostgreSQL database with an existing, populated `users` table. You need to add a new, mandatory column (e.g., `hashed_password TEXT NOT NULL`).
+If you simply execute `ALTER TABLE users ADD COLUMN hashed_password TEXT NOT NULL;`, the database will immediately reject the migration. Why? Because it physically cannot add the column to the existing rows without violating your new `NOT NULL` constraint.
+
+**The Execution Blueprint (The Code):**
+To safely backfill existing rows but force the application to provide the data for all *new* rows, you must execute a two-step transaction:
+
+```sql
+-- +goose Up
+-- Step 1: Add the column with a temporary DEFAULT to backfill existing rows
+ALTER TABLE users ADD COLUMN hashed_password TEXT NOT NULL DEFAULT 'unset';
+
+-- Step 2: Instantly drop the default so future INSERTS must explicitly provide a value
+ALTER TABLE users ALTER COLUMN hashed_password DROP DEFAULT;
+
+-- +goose Down
+ALTER TABLE users DROP COLUMN hashed_password;
+
+```
+
+**State Changes (Under the Hood):**
+
+1. **`ADD COLUMN ... DEFAULT 'unset'`:** PostgreSQL scans the table. The `DEFAULT` value acts as a logical backfill. In PostgreSQL 11+, this is an $O(1)$ metadata-only operation. It does not lock the table to rewrite every row on disk; it simply records in the system catalog that any row missing this physical data should logically read as `'unset'`.
+2. **`ALTER COLUMN ... DROP DEFAULT`:** This statement touches zero data on disk. It only updates the system catalog (`pg_attribute` table) to remove the schema rule.
+
+**The "Misleading Abstraction" Trap (Failure Conditions):**
+
+* **The "Permanent Default" Bug:** If an engineering requirement says, *"It should default to 'unset' for existing users,"* developers often leave the `DEFAULT 'unset'` constraint permanently attached to the table.
+* **The Consequence:** This masks application-level bugs. If a developer accidentally writes an API endpoint that executes `INSERT INTO users (email) VALUES ($1)` and forgets to include the password hash, the database will silently accept it and insert `'unset'`. By dropping the default immediately after creation, you remove the safety net. The database will throw a hard constraint violation, catching the application bug immediately.
+
+## Go JSON Parsing: Missing Fields vs. Zero Values
+
+**The Core Problem**
+Go automatically initializes primitive types to their "zero value" (`int` = `0`, `string` = `""`, `bool` = `false`). When `json.Unmarshal` parses a JSON payload, it ignores missing keys. This creates a state ambiguity: if a struct field equals `0` at runtime, you cannot logically determine if the client explicitly sent `{"value": 0}` or if they omitted the field entirely.
+
+**The Pointer Solution**
+To detect missing fields, you must define the struct field as a pointer (e.g., `*int`). Pointers initialize to `nil`. The JSON decoder will only allocate memory (changing it from `nil` to a valid memory address) if the key physically exists in the incoming payload.
+
+---
+
+#### Execution Example
+
+**1. The Struct Definition**
+
+```go
+type reqBody struct {
+    PrimitiveAge int   `json:"primitive_age"` // Ambiguous
+    PointerAge   *int  `json:"pointer_age"`   // Deterministic
+}
+
+```
+
+**2. The Memory State Matrix**
+
+* **Payload `{}` (Fields Missing):**
+* `PrimitiveAge` == `0` (Default zero value).
+* `PointerAge` == `nil` (Memory untouched).
+
+
+* **Payload `{"primitive_age": 0, "pointer_age": 0}` (Explicit Zeros):**
+* `PrimitiveAge` == `0` (Overwritten with zero).
+* `PointerAge` != `nil` (Points to a memory address holding `0`).
+
+
+
+**3. The Validation Pattern**
+When using pointers, validation becomes a strict two-step gate in your handler: check for existence, then evaluate the data.
+
+```go
+// Step 1: Check for existence
+if reqData.PointerAge == nil {
+    // The field was completely missing from the JSON payload
+    return errors.New("age field is strictly required")
+}
+
+// Step 2: Dereference the pointer to read the actual value
+actualAge := *reqData.PointerAge
+if actualAge == 0 {
+    // The client explicitly sent {"pointer_age": 0}
+    fmt.Println("Client explicitly stated age is 0")
+}
+
+```
+
+## Safe Pointer Dereferencing in Go
+
+### The Golden Rule
+
+Always verify a pointer is not `nil` before dereferencing it (using the `*` operator). Dereferencing a `nil` pointer will immediately crash your application with a **runtime panic**.
+
+### The Single-Line Solution
+
+You can safely check for `nil` and dereference the pointer in the exact same `if` condition by using the logical AND operator (`&&`).
+
+Because Go evaluates `&&` conditions from left to right and uses **short-circuit evaluation**, if the left side (`ptr != nil`) evaluates to false, it immediately stops executing the statement. It will *never* attempt to execute the right side (`*ptr > 0`), completely avoiding the panic.
+
+#### Code Example
+
+```go
+var myPointer *int // Currently nil, as it's uninitialized
+
+// ❌ DANGEROUS: This will cause a panic because myPointer is nil
+// if *myPointer > 0 { ... } 
+
+// ✅ BEST: Single-line check and dereference
+if myPointer != nil && *myPointer > 0 {
+    // This block only runs if the pointer holds a memory address 
+    // AND the integer at that address is greater than 0.
+    fmt.Println("Valid and positive:", *myPointer)
+}
+
+```

@@ -11,27 +11,44 @@ import (
 	"github.com/google/uuid"
 )
 
-const createUser = `-- name: CreateUser :one
-insert into users (id, created_at, updated_at, email, password) 
-values ($1, now(), now(), $2, $3) 
-returning id, created_at, updated_at, email, password
+const authenticateUser = `-- name: AuthenticateUser :one
+select id, created_at, updated_at, email, hashed_password from users where email = $1
 `
 
-type CreateUserParams struct {
-	ID       uuid.UUID `json:"id"`
-	Email    string    `json:"email"`
-	Password string    `json:"password"`
-}
-
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRowContext(ctx, createUser, arg.ID, arg.Email, arg.Password)
+func (q *Queries) AuthenticateUser(ctx context.Context, email string) (User, error) {
+	row := q.db.QueryRowContext(ctx, authenticateUser, email)
 	var i User
 	err := row.Scan(
 		&i.ID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Email,
-		&i.Password,
+		&i.HashedPassword,
+	)
+	return i, err
+}
+
+const createUser = `-- name: CreateUser :one
+insert into users (id, created_at, updated_at, email, hashed_password) 
+values ($1, now(), now(), $2, $3) 
+returning id, created_at, updated_at, email, hashed_password
+`
+
+type CreateUserParams struct {
+	ID             uuid.UUID `json:"id"`
+	Email          string    `json:"email"`
+	HashedPassword string    `json:"hashed_password"`
+}
+
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
+	row := q.db.QueryRowContext(ctx, createUser, arg.ID, arg.Email, arg.HashedPassword)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Email,
+		&i.HashedPassword,
 	)
 	return i, err
 }
@@ -46,7 +63,7 @@ func (q *Queries) DeleteAllUsers(ctx context.Context) error {
 }
 
 const getUserById = `-- name: GetUserById :one
-select id, created_at, updated_at, email, password from users where id = $1
+select id, created_at, updated_at, email, hashed_password from users where id = $1
 `
 
 func (q *Queries) GetUserById(ctx context.Context, id uuid.UUID) (User, error) {
@@ -57,7 +74,7 @@ func (q *Queries) GetUserById(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Email,
-		&i.Password,
+		&i.HashedPassword,
 	)
 	return i, err
 }

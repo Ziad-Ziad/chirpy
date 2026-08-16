@@ -2,6 +2,9 @@ package auth
 
 import (
 	"errors"
+	"log"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/alexedwards/argon2id"
@@ -27,7 +30,6 @@ func CheckPasswordHash(password string, hash string) (bool, error) {
 	}
 
 	return valid, nil
-
 }
 
 func availableRoles() map[string]struct{} {
@@ -101,5 +103,21 @@ func ValidateJWT(tokenString string, secretKey string) (uuid.UUID, error) {
 	}
 
 	return UserId, nil
+}
 
+func GetBearerToken(headers http.Header) (string, error) {
+
+	token := headers.Get("Authorization")
+	log.Println(token)
+
+	if token == "" {
+		return "", errors.New("No token or Authorization header")
+	}
+
+	tokenString, found := strings.CutPrefix(token, "Bearer ")
+	if !found {
+		return "", errors.New("Invalid authorization header")
+	}
+
+	return tokenString, nil
 }
