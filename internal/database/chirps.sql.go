@@ -36,6 +36,21 @@ func (q *Queries) CreateChirp(ctx context.Context, arg CreateChirpParams) (Chirp
 	return i, err
 }
 
+const deleteChirp = `-- name: DeleteChirp :exec
+delete from chirps
+where id = $1 and user_id = $2
+`
+
+type DeleteChirpParams struct {
+	ID     uuid.UUID     `json:"id"`
+	UserID uuid.NullUUID `json:"user_id"`
+}
+
+func (q *Queries) DeleteChirp(ctx context.Context, arg DeleteChirpParams) error {
+	_, err := q.db.ExecContext(ctx, deleteChirp, arg.ID, arg.UserID)
+	return err
+}
+
 const getAllChirps = `-- name: GetAllChirps :many
 select id, body, user_id, created_at, updated_at from chirps order by created_at ASC
 `
@@ -84,4 +99,15 @@ func (q *Queries) GetChirp(ctx context.Context, id uuid.UUID) (Chirp, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getChirpUserId = `-- name: GetChirpUserId :one
+select user_id from chirps where id = $1
+`
+
+func (q *Queries) GetChirpUserId(ctx context.Context, id uuid.UUID) (uuid.NullUUID, error) {
+	row := q.db.QueryRowContext(ctx, getChirpUserId, id)
+	var user_id uuid.NullUUID
+	err := row.Scan(&user_id)
+	return user_id, err
 }

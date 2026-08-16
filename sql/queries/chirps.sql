@@ -8,3 +8,10 @@ select * from chirps order by created_at ASC;
 
 -- name: GetChirp :one
 select * from chirps where id = $1;
+
+-- name: GetChirpUserId :one
+select user_id from chirps where id = $1;
+
+-- name: DeleteChirp :exec
+delete from chirps
+where id = $1 and user_id = $2;

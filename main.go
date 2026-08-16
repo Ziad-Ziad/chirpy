@@ -101,6 +101,9 @@ func main() {
 	// Create user
 	mux.HandleFunc("POST /api/users", apiCfg.CreateUserHandler)
 
+	// Update user
+	mux.HandleFunc("PUT /api/users", apiCfg.updateUserHandler)
+
 	// Get refresh token
 	mux.HandleFunc("POST /api/refresh", apiCfg.generateAccessTokenHandler)
 
@@ -122,6 +125,9 @@ func main() {
 	// Get chirp
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.getChirpHandler)
 
+	// Delete Chirp
+	mux.HandleFunc("DELETE /api/chirps/{chirpId}", apiCfg.deleteChirp)
+
 	// Cookies test
 	mux.HandleFunc("GET /api/users/{userID}/cookie", generateCheckUserCookie)
 
@@ -142,11 +148,14 @@ func main() {
 /* 
 TO RUN WITH REST CLIENT FOR TESTING THE ENDPONTS
 
-POST http://localhost:8080/api/users
+
+POST http://localhost:8080/api/login
 
 {
-	"email": "ziad1@gmail.com",
-	"password": "1234"
+	"email": "test@gmail.com",
+	"password": "1234",
+	"expires_in_seconds": 34444
+
 }
 
 POST http://localhost:8080/api/login
@@ -158,21 +167,39 @@ POST http://localhost:8080/api/login
 
 }
 
-POST http://localhost:8080/api/refresh
-Authorization: Bearer 23b8a3350efed652b7560db1f8d0d5de056eaec3f2b9311aa1389a6860ea8efe
+PUT http://localhost:8080/api/users
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiJhODM5ODgzNS1lYTk4LTRjNjItYmNjNy0xNmIwZjkzY2JhOGEiLCJleHAiOjE3ODY4OTkzMDQsImlhdCI6MTc4Njg5NTcwNH0.dl-00M2AMH_bya4TGtKmSRTh6Hqg-dgezrUkkWStZjA
 
 {
+"email": "ziad1@gmail.com",
+"password": "1234"
 }
 
 
-POST http://localhost:8080/api/revoke
-Authorization: Bearer bdb50c7b4604e702d73bc331bb48d41ddbce122ccfbb1f8bb2349b58a9916a40
+POST http://localhost:8080/api/chirps
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI3YWYxOTgyMi04OThkLTRmM2ItYWIzNy05ZWU0NDgzMDMwOTIiLCJleHAiOjE3ODY5MDExNjksImlhdCI6MTc4Njg5NzU2OX0.gHjrrkOvwgP6C54bCo25eOGiF_1bH-IoZskGU3UmYqQ
 
 {
+	"body": "This is my first chirp"
+}
+
+DELETE http://localhost:8080/api/chirps/55802e4d-9315-42fe-b061-4a101bc8f5a4
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI3YWYxOTgyMi04OThkLTRmM2ItYWIzNy05ZWU0NDgzMDMwOTIiLCJleHAiOjE3ODY5MDExNjksImlhdCI6MTc4Njg5NzU2OX0.gHjrrkOvwgP6C54bCo25eOGiF_1bH-IoZskGU3UmYqQ
+
+{
+	"body": "This is my first chirp"
 }
 
 
 
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiJhODM5ODgzNS1lYTk4LTRjNjItYmNjNy0xNmIwZjkzY2JhOGEiLCJleHAiOjE3ODY4NDM2NjcsImlhdCI6MTc4Njg0MDA2N30.ZkfdRON8dbwJj_-iJhzdDqv8IBeD2fVYBPNaK5m1eZc
 
+  "email": "ziad@gmail.com",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI3YWYxOTgyMi04OThkLTRmM2ItYWIzNy05ZWU0NDgzMDMwOTIiLCJleHAiOjE3ODY5MDExNjksImlhdCI6MTc4Njg5NzU2OX0.gHjrrkOvwgP6C54bCo25eOGiF_1bH-IoZskGU3UmYqQ",
+  "refresh_token": "8662e24aef07835deff8ead8efb2849bd6a5884bf7b73c971ce3a0467d75d101"
+
+
+
+    "email": "test@gmail.com",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI5OTAxZTEzYS0wZTJmLTQwZDAtOGRhNi1lZmE1MmJiM2JkNzEiLCJleHAiOjE3ODY5MDExODMsImlhdCI6MTc4Njg5NzU4M30.WBjJtd1HuJ1DKce5MemDUo1f65oVby17g_laBQQ9y0w",
+  "refresh_token": "0f894aa7c11ff6d785b0df2dccf7f72771192c7fad6e31b183529162258651e6"
 */

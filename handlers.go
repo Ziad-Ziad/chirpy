@@ -84,6 +84,63 @@ func (cfg *apiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 	respondWithJSON(w, http.StatusCreated, respUser)
 }
 
+func (cfg *apiConfig) updateUserHandler(w http.ResponseWriter, r *http.Request) {
+	
+	tokenString, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		responseWithError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	userId, err := auth.ValidateJWT(tokenString, cfg.jwtSecret)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Invalid Token", http.StatusUnauthorized)
+		return
+	}
+
+	type reqBody struct {
+		Email string `json:"email"`
+		Password string `json:"password"`
+	}
+	reqData := reqBody{}
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	err = decoder.Decode(&reqData)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	if reqData.Email == "" || reqData.Password == "" {
+		responseWithError(w, "The new email and password are required", http.StatusBadRequest)
+		return
+	}
+
+	newHashedPassword, err := auth.HashPassword(reqData.Password)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return
+	}
+
+	params := database.UpdateUserParams{
+		Email: reqData.Email,
+		HashedPassword: newHashedPassword,
+		ID: userId,
+	}
+
+	err = cfg.db.UpdateUser(r.Context(), params)
+	if err != nil {
+		sqlNoRowsCustom(w, err, "No user found")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (cfg *apiConfig) deleteUsersHandler(w http.ResponseWriter, r *http.Request) {
 
 	if cfg.platform != "dev" {
@@ -100,7 +157,6 @@ func (cfg *apiConfig) deleteUsersHandler(w http.ResponseWriter, r *http.Request)
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("Users reset successfully!"))
-
 }
 
 func (cfg *apiConfig) loginHandler(w http.ResponseWriter, r *http.Request) {
@@ -375,7 +431,6 @@ func (cfg *apiConfig) getChirpsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (cfg *apiConfig) getChirpHandler(w http.ResponseWriter, r *http.Request) {
-
 	
 	reqChirpId := r.PathValue("chirpID")
 	reqChirpIdParsed, err := uuid.Parse(reqChirpId)
@@ -397,6 +452,65 @@ func (cfg *apiConfig) getChirpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondWithJSON(w, http.StatusOK, respChirp)
+}
+
+func (cfg *apiConfig) deleteChirp(w http.ResponseWriter, r *http.Request) {
+
+	if r.ContentLength != 0 {
+		responseWithError(w, "No JSON body is allowed", http.StatusBadRequest)
+		return
+	}
+
+	tokenString, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		responseWithError(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+
+	userId, err := auth.ValidateJWT(tokenString, cfg.jwtSecret)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Invalid token", http.StatusUnauthorized)
+		return
+	}
+
+	chirpId := r.PathValue("chirpId")
+	chirpParsedId, err := uuid.Parse(chirpId)
+	if err != nil {
+		log.Println(err)
+		responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
+		return
+	}
+
+	// not really useful cuz in the deleteChirp matches the row based on the chirp id and the user id 
+	actualChirpUserId, err := cfg.db.GetChirpUserId(r.Context(), chirpParsedId)
+	if err != nil {
+		sqlNoRowsCustom(w, err, "Chirp not found")
+		return
+	}
+	
+	if actualChirpUserId.UUID != userId {
+		responseWithError(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	userIdNullable := uuid.NullUUID{
+		UUID: userId,
+		Valid: true,
+	}
+
+	params := database.DeleteChirpParams{
+		ID: chirpParsedId,
+		UserID: userIdNullable,
+	}
+
+	err = cfg.db.DeleteChirp(r.Context(), params)
+	if err != nil {
+		sqlNoRowsCustom(w, err, "Chirp not found")
+		return
+	}
+	
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {

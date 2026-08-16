@@ -72,6 +72,7 @@ func sqlNoRowsCustom(w http.ResponseWriter, err error, errorMessage string) {
 	log.Println(err)
 	if errors.Is(err, sql.ErrNoRows) {
 		responseWithError(w, errorMessage, http.StatusNotFound)
+		return
 	}
 	
 	responseWithError(w, "Internal error, Please try again later", http.StatusInternalServerError)
