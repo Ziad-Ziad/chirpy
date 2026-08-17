@@ -165,7 +165,7 @@ POST http://localhost:8080/api/login
 POST http://localhost:8080/api/login
 
 {
-	"email": "ziad1@gmail.com",
+	"email": "test@gmail.com",
 	"password": "1234",
 	"expires_in_seconds": 34444
 
@@ -181,10 +181,10 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsI
 
 
 POST http://localhost:8080/api/chirps
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI3YWYxOTgyMi04OThkLTRmM2ItYWIzNy05ZWU0NDgzMDMwOTIiLCJleHAiOjE3ODY5MDExNjksImlhdCI6MTc4Njg5NzU2OX0.gHjrrkOvwgP6C54bCo25eOGiF_1bH-IoZskGU3UmYqQ
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlzcyI6ImNoaXJweS1hY2Nlc3MiLCJzdWIiOiI3YWYxOTgyMi04OThkLTRmM2ItYWIzNy05ZWU0NDgzMDMwOTIiLCJleHAiOjE3ODY5MjkyODgsImlhdCI6MTc4NjkyNTY4OH0.bXj2dzPTpMv5oB0X0PyOYJM8N6F_rCCWMeM7AjJbDhU
 
 {
-	"body": "This is my first chirp"
+	"body": "This is my fifth chirp"
 }
 
 POST http://localhost:8080/api/polka/webhooks
@@ -196,5 +196,7 @@ Authorization: ApiKey f271c81ff7084ee5b99a5091b42d486e
 		"user_id": "9901e13a-0e2f-40d0-8da6-efa52bb3bd71"
 	}
 }
+
+GET http://localhost:8080/api/chirps?user_id=7af19822-898d-4f3b-ab37-9ee448303092&sort=desc
 
 */

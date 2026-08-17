@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -476,14 +477,57 @@ func (cfg *apiConfig) CreateChirp(w http.ResponseWriter, r *http.Request) {
 
 func (cfg *apiConfig) getChirpsHandler(w http.ResponseWriter, r *http.Request) {
 
-	chirps, err := cfg.db.GetAllChirps(r.Context())
-	if err != nil {
-		log.Println(err)
-		responseWithError(w, "Error retrieving the chirps", http.StatusInternalServerError)
+	userId := r.URL.Query().Get("user_id")
+	sortRequest := r.URL.Query().Get("sort")
+
+	if sortRequest != "desc" {
+		sortRequest = "asc"
+	}
+
+	var chirps []database.Chirp
+	var err error
+
+	if userId == "" {
+		chirps, err = cfg.db.GetAllChirps(r.Context())
+		if err != nil {
+			log.Println(err)
+			responseWithError(w, "Error retrieving the chirps", http.StatusInternalServerError)
+			return
+		}
+	} else {
+		userIdParsed, err := uuid.Parse(userId)
+		if err != nil {
+			log.Println(err)
+			responseWithError(w, "Invalid user_id", http.StatusBadRequest)
+			return
+		}
+
+		userIdNullable := uuid.NullUUID{
+			UUID: userIdParsed,
+			Valid: true,
+		}
+
+		chirps, err = cfg.db.GetChirpsByUser(r.Context(), userIdNullable)
+		if err != nil {
+			log.Println(err)
+			responseWithError(w, "Error retrieving the chirps", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if sortRequest == "asc" {
+		slices.SortFunc(chirps, func(a, b database.Chirp) int {
+		return a.CreatedAt.Compare(b.CreatedAt)
+		})
+	}
+	
+	if sortRequest == "desc" {
+		slices.SortFunc(chirps, func(a, b database.Chirp) int {
+			return b.CreatedAt.Compare(a.CreatedAt)
+		})
 	}
 
 	respondWithJSON(w, http.StatusOK, chirps)
-	
 }
 
 func (cfg *apiConfig) getChirpHandler(w http.ResponseWriter, r *http.Request) {
@@ -626,11 +670,5 @@ func generateCheckUserCookie(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("TOKEN EXPIRED! CREATED A NEW ONE\n"))
 	}
-	
-
-
-
-
-	// w.Write([]byte("Cookie created!"))
 
 }

@@ -111,3 +111,36 @@ func (q *Queries) GetChirpUserId(ctx context.Context, id uuid.UUID) (uuid.NullUU
 	err := row.Scan(&user_id)
 	return user_id, err
 }
+
+const getChirpsByUser = `-- name: GetChirpsByUser :many
+select id, body, user_id, created_at, updated_at from chirps where user_id = $1
+`
+
+func (q *Queries) GetChirpsByUser(ctx context.Context, userID uuid.NullUUID) ([]Chirp, error) {
+	rows, err := q.db.QueryContext(ctx, getChirpsByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Chirp
+	for rows.Next() {
+		var i Chirp
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.UserID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
