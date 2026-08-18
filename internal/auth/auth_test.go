@@ -11,6 +11,7 @@ import (
 const secretKey1 = "Hello"
 const secretKey2 = "World!"
 
+// checks both successful and failed password verification.
 func TestPasswordHashing(t *testing.T) {
 
 	cases := []struct{
@@ -76,6 +77,7 @@ func TestPasswordHashing(t *testing.T) {
 	}
 }
 
+// covers valid, incorrectly signed and expired tokens.
 func TestMakeValidateJWT(t *testing.T) {
 
 	newUUID, err := uuid.Parse("42d8513c-7305-4507-aebd-cf5d12513bed")
@@ -194,6 +196,7 @@ func TestMakeValidateJWT(t *testing.T) {
 	}
 }
 
+// TestForgedJWTAlg makes sure a token using the none algorithm in the jwt header is rejected.
 func TestForgedJWTAlg(t *testing.T)  {
 
 	//   "alg": "none", other fields are valid

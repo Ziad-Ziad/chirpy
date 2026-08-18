@@ -1,3 +1,5 @@
 *.md
+!readme.md
+!api.md
 .vscode
 .env

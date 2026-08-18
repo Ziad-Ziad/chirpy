@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// HashPassword creates the password hash
 func HashPassword(password string) (string, error) {
 
 	hashedPassword, err := argon2id.CreateHash(password, argon2id.DefaultParams)
@@ -23,6 +24,7 @@ func HashPassword(password string) (string, error) {
 	return hashedPassword, nil
 }
 
+// CheckPasswordHash verifies a password against a stored hashed password (Argon2id uses a new salt for each password so cant use HashPassword to verify that).
 func CheckPasswordHash(password string, hash string) (bool, error) {
 
 	valid, err := argon2id.ComparePasswordAndHash(password, hash)
@@ -46,6 +48,7 @@ type userClaim struct {
 	jwt.RegisteredClaims
 }
 
+// MakeJWT creates the an access token returned after login
 func MakeJWT(userId uuid.UUID, secretKey string, expiresIn time.Duration) (string, error) {
 
 	roles := availableRoles()
@@ -78,11 +81,13 @@ func MakeJWT(userId uuid.UUID, secretKey string, expiresIn time.Duration) (strin
 2. Need to add a json tag
 3. !!! Need to pass the claim to parse with a pointer!!!!
 */
+// ValidateJWT verifies the signature and claims then returns the user ID from the subject.
 func ValidateJWT(tokenString string, secretKey string) (uuid.UUID, error) {
 	claim := userClaim{}
 
 	token, err := jwt.ParseWithClaims(tokenString, &claim, func(t *jwt.Token) (any, error) {
 
+		// only accept HMAC signed tokens, this prevents accepting a token with a different signing method
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("Invalid sigining alogrithm")
 		}
@@ -106,6 +111,7 @@ func ValidateJWT(tokenString string, secretKey string) (uuid.UUID, error) {
 	return UserId, nil
 }
 
+// GetBearerToken extracts a Bearer token from the Authorization header.
 func GetBearerToken(headers http.Header) (string, error) {
 
 	token := headers.Get("Authorization")
@@ -122,10 +128,13 @@ func GetBearerToken(headers http.Header) (string, error) {
 	return tokenString, nil
 }
 
+// MakeRefreshToken generates an opaque hex stateful token
 func MakeRefreshToken() string {
 
 	rawBytes := [32]byte{}
-	// // Read calls [io.ReadFull] on [Reader] and crashes the program irrecoverably if
+	/* Read calls io.ReadFull on Reader and crashes the program irrecoverably if an error is returned.
+	 The default Reader uses operating system APIs that are documented to never return an error on all but legacy Linux systems.
+*/
 
 	rand.Read(rawBytes[:])
 
@@ -134,6 +143,7 @@ func MakeRefreshToken() string {
 	return randString
 }
 
+// GetApiKey extracts the API key in the payment processor webhook.
 func GetApiKey(headers http.Header) (string, error) {
 
 	token := headers.Get("Authorization")

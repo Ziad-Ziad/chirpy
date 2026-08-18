@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Zero value memory allocation for the map's values using empty struct ; Searching with O
+// O(1) searching time complexity. The value is an empty struct which needs 0 memory allocation.
 func proprofaneDictFunc() map[string]struct{} {
 
 	return map[string]struct{}{
@@ -19,6 +19,7 @@ func proprofaneDictFunc() map[string]struct{} {
 	}
 }
 
+// replaceProfane replaces profance words in the proprofaneDictFunc with ****
 func replaceProfane(text string) string {
 
 	profaneDict := proprofaneDictFunc()
@@ -35,6 +36,7 @@ func replaceProfane(text string) string {
 	return outputText
 }
 
+// responseWithError applies DRY since the same code is widely used in handlers.go
 func responseWithError(w http.ResponseWriter, msg string, errorCode int) {
 
 	if errorCode > 499 {
@@ -54,6 +56,8 @@ func responseWithError(w http.ResponseWriter, msg string, errorCode int) {
 	// })
 }
 
+// respondWithJSON serializes the payload and writes the response headers and status code. 
+// Applies DRY since the same code is widely used in handlers.go
 func respondWithJSON(w http.ResponseWriter, code int, payload any) {
 
 	dat, err := json.Marshal(&payload)
@@ -68,6 +72,9 @@ func respondWithJSON(w http.ResponseWriter, code int, payload any) {
 	w.Write(dat)
 }
 
+// sqlNoRowsCustom maps missing database rows to 404 HTTP response code 
+// Uses sql.ErrNoRows instead of a plain text so in case the engine will change the err message string in future updates
+// Applies DRY since the same code is widely used in handlers.go
 func sqlNoRowsCustom(w http.ResponseWriter, err error, errorMessage string) {
 	log.Println(err)
 	if errors.Is(err, sql.ErrNoRows) {

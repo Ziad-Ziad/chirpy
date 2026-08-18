@@ -34,7 +34,7 @@ type ChirpPublic struct {
 	UserID    uuid.NullUUID `json:"user_id"`
 }
 
-
+// CreateUserHandler registers a user after validating and hashing the password
 func (cfg *apiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 
 	type reqBody struct {
@@ -85,6 +85,7 @@ func (cfg *apiConfig) CreateUserHandler(w http.ResponseWriter, r *http.Request) 
 	respondWithJSON(w, http.StatusCreated, respUser)
 }
 
+// updateUserHandler replaces the authenticated user email and password
 func (cfg *apiConfig) updateUserHandler(w http.ResponseWriter, r *http.Request) {
 	
 	tokenString, err := auth.GetBearerToken(r.Header)
@@ -142,6 +143,7 @@ func (cfg *apiConfig) updateUserHandler(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// deleteUsersHandler is limited to the dev mode
 func (cfg *apiConfig) deleteUsersHandler(w http.ResponseWriter, r *http.Request) {
 
 	if cfg.platform != "dev" {
@@ -160,6 +162,7 @@ func (cfg *apiConfig) deleteUsersHandler(w http.ResponseWriter, r *http.Request)
 	w.Write([]byte("Users reset successfully!"))
 }
 
+// loginHandler validates credentials and issues both access and refresh tokens
 func (cfg *apiConfig) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 	type reqBody struct {
@@ -261,6 +264,7 @@ func (cfg *apiConfig) loginHandler(w http.ResponseWriter, r *http.Request) {
 
 }
 
+// upgradeUserHandler checks the payment processor event and updates Chirpy red status
 func (cfg *apiConfig) upgradeUserHandler(w http.ResponseWriter, r *http.Request) {
 
 	token, err := auth.GetApiKey(r.Header)
@@ -317,6 +321,7 @@ func (cfg *apiConfig) upgradeUserHandler(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// generateAccessTokenHandler exchanges a valid refresh token for a fresh jwt token
 func (cfg *apiConfig) generateAccessTokenHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.ContentLength != 0 {
@@ -369,6 +374,7 @@ func (cfg *apiConfig) generateAccessTokenHandler(w http.ResponseWriter, r *http.
 	respondWithJSON(w, http.StatusOK, respData)
 }
 
+// revokeTokenHandler revokes a refresh token 
 func (cfg *apiConfig) revokeTokenHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.ContentLength != 0 {
@@ -404,6 +410,7 @@ func (cfg *apiConfig) revokeTokenHandler(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// CreateChirp creates a chirp for the user found in the access token
 func (cfg *apiConfig) CreateChirp(w http.ResponseWriter, r *http.Request) {
 
 	type reqBody struct {
@@ -475,6 +482,7 @@ func (cfg *apiConfig) CreateChirp(w http.ResponseWriter, r *http.Request) {
 
 }
 
+// getChirpsHandler supports optional user filtering and in memory sorting.
 func (cfg *apiConfig) getChirpsHandler(w http.ResponseWriter, r *http.Request) {
 
 	userId := r.URL.Query().Get("user_id")
@@ -530,6 +538,7 @@ func (cfg *apiConfig) getChirpsHandler(w http.ResponseWriter, r *http.Request) {
 	respondWithJSON(w, http.StatusOK, chirps)
 }
 
+// getChirpHandler returns a single chirp using path parameter
 func (cfg *apiConfig) getChirpHandler(w http.ResponseWriter, r *http.Request) {
 	
 	reqChirpId := r.PathValue("chirpID")
@@ -554,6 +563,7 @@ func (cfg *apiConfig) getChirpHandler(w http.ResponseWriter, r *http.Request) {
 	respondWithJSON(w, http.StatusOK, respChirp)
 }
 
+// deleteChirp  
 func (cfg *apiConfig) deleteChirp(w http.ResponseWriter, r *http.Request) {
 
 	if r.ContentLength != 0 {
@@ -613,6 +623,7 @@ func (cfg *apiConfig) deleteChirp(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// A simple request to validate if the server is up
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Content-Type", "text/plain; charset=utf-8")
 
@@ -621,6 +632,7 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
+// validateChirpHandler checks the length and replaces words from the profanity dictionary.
 func validateChirpHandler(w http.ResponseWriter, r *http.Request) {
 
 	type reqParam struct {
@@ -648,6 +660,7 @@ func validateChirpHandler(w http.ResponseWriter, r *http.Request) {
 
 }
 
+// test
 func generateCheckUserCookie(w http.ResponseWriter, r *http.Request) {
 
 	cookie := http.Cookie{

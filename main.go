@@ -15,6 +15,7 @@ import (
 	_ "github.com/lib/pq"
 )
 
+// apiConfig holds dependencies and configuration shared by the HTTP handlers.
 type apiConfig struct {
 	db *database.Queries
     fileserverHits atomic.Int32 // is a really cool standard-library type that allows us to safely increment and read an integer value across multiple goroutines (HTTP requests).
@@ -23,20 +24,10 @@ type apiConfig struct {
 	paymentProcessorToken string
 }
 
-
-func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
-    
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        cfg.fileserverHits.Add(1)
-        next.ServeHTTP(w, r)
-    })
-}
-
-// 1. Define your custom claims struct
 type UserClaims struct {
     Name  string `json:"name"`
     Email string `json:"email"`
-    jwt.RegisteredClaims // Embed the standard claims here
+    jwt.RegisteredClaims
 }
 
 
@@ -51,6 +42,7 @@ func main() {
 		log.Fatalf("The DB url is missing")
 	}
 
+	// configures the database handle, does not open the actual TCP connection but creates the connection pool and other fields
 	db, err := sql.Open("postgres", dbURL)
 	if err != nil {
 		log.Fatalf("Error configuring the db connection: %s", err)
@@ -76,15 +68,13 @@ func main() {
     mux := http.NewServeMux()
 
 
-    // A fileserver is a kind of simple web server that serves static files from the host machine.
+    // A fileserver is a kind of simple web server that serves static files from the host machine
     appHandler := http.StripPrefix("/app/", http.FileServer(http.Dir(".")))
     mux.Handle("/app/", apiCfg.middlewareMetricsInc(appHandler))
 
 
-	// This endpoint will strictly ONLY accept GET requests.
     mux.HandleFunc("GET /metrics", apiCfg.metricsHandler)
 
-	// This endpoint will strictly ONLY accept POST requests.
     mux.HandleFunc("POST /reset", apiCfg.metricsResetHandler)
 
     // mux.Handle("/assets/logo", http.FileServer(http.Dir("/assets")))
@@ -94,11 +84,10 @@ func main() {
         http.ServeFile(w, req, "logo.png")
     }) */
 
-	// This endpoint will strictly ONLY accept GET requests.
     mux.HandleFunc("GET /healthz", healthHandler)
 
 	// Decode JSON request body IMPORTANT
-	mux.HandleFunc("POST /api/validate_chirp", validateChirpHandler)
+    mux.HandleFunc("POST /api/validate_chirp", validateChirpHandler)
 
 	// Create user
 	mux.HandleFunc("POST /api/users", apiCfg.CreateUserHandler)
@@ -136,7 +125,25 @@ func main() {
 	// Cookies test
 	mux.HandleFunc("GET /api/users/{userID}/cookie", generateCheckUserCookie)
 
+	// Home
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
 
+		w.WriteHeader(200)
+		w.Write([]byte("WELCOME IN!"))
+
+	})
+
+	// non existing endpoint
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// !!!! To preserve the original HTTP request method (like POST or PUT) and request body/headers when redirecting, use 307 Temporary Redirect or 308 Permanent Redirect. 
+		http.Redirect(w, r, "/not-found", http.StatusTemporaryRedirect)
+	})
+
+	// not found 
+	mux.HandleFunc("/not-found", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("404 NOT FOUND"))
+	})
+	
     server := &http.Server{
         Addr: ":8080",
         Handler: mux,
